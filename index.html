@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="拖动钟表上的三根指针，播放时分秒动画，练习时间单位换算。">
+<title>时分秒实验室</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #182f29;
+    --muted: #536962;
+    --green: #235d4a;
+    --line: #dce8e0;
+    --paper: #f6f9f5;
+    --mint: #e6f3ed;
+    --hour: #283e65;
+    --minute: #177758;
+    --second: #bf5439;
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; }
+  a { color: inherit; text-decoration: none; }
+  button, input, select { color: inherit; font: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid #278164; outline-offset: 4px; }
+  .wrap { width: min(1180px, calc(100% - 64px)); margin-inline: auto; }
+  .top { background: #fff; border-bottom: 1px solid var(--line); }
+  .top .wrap { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+  .brand, nav { display: flex; align-items: center; gap: 11px; }
+  .brand { font-size: 18px; font-weight: 750; letter-spacing: .04em; }
+  .brand-icon { width: 35px; height: 35px; display: grid; place-items: center; border-radius: 10px; background: #245a49; }
+  .brand-icon i { width: 19px; height: 19px; border: 1.7px solid #f0faf2; border-radius: 50%; position: relative; }
+  .brand-icon i::before, .brand-icon i::after { content: ""; position: absolute; left: 50%; top: 50%; background: #f0faf2; border-radius: 2px; }
+  .brand-icon i::before { width: 1.7px; height: 5.5px; transform: translate(-50%,-100%); }
+  .brand-icon i::after { width: 5px; height: 1.7px; transform: rotate(30deg); transform-origin: left center; }
+  nav { gap: 6px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+  nav a { padding: 9px 13px; border-radius: 7px; color: var(--muted); }
+  nav a:hover, nav .current { color: var(--green); background: #edf5ef; }
+  main { padding-block: 44px 55px; }
+  .intro { margin-bottom: 27px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(2.1rem, 4.2vw, 3.2rem); line-height: 1.2; letter-spacing: -.045em; font-weight: 800; }
+  h2 { font-size: 1.35rem; line-height: 1.3; }
+  .intro p { color: var(--muted); margin-top: 11px; line-height: 1.6; }
+  .experiment { display: grid; grid-template-columns: 1.25fr 1fr; gap: 19px; align-items: stretch; }
+  .card { border: 1px solid var(--line); border-radius: 19px; background: #fff; min-width: 0; box-shadow: 0 3px 8px #163b2b05; }
+  .clock-card { display: flex; flex-direction: column; padding: 18px; }
+  .stage {
+    display: flex; align-items: center; justify-content: center; flex: 1;
+    padding: 45px 20px 22px; min-height: 363px; overflow: hidden; position: relative;
+    border-radius: 13px; background: #e9f4ed radial-gradient(circle, #8daf9d65 1px, transparent 1.15px) 0 0 / 17px 17px;
+  }
+  .mode { position: absolute; z-index: 5; left: 13px; top: 13px; display: inline-flex; align-items: center; gap: 7px; background: #fff; border: 1px solid #d8e9de; border-radius: 30px; padding: 5px 10px; font-weight: 650; font-size: .875rem; color: var(--green); }
+  .mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #6d9983; }
+  .mode[data-moving="true"]::before { background: #197451; box-shadow: 0 0 0 3px #caecda; }
+  .dial-shell { width: min(100%, 360px); aspect-ratio: 1; display: grid; place-items: center; }
+  .dial {
+    width: 100%; height: 100%; position: relative; border: 7px solid #fff; border-radius: 50%;
+    outline: 1px solid #d2e2d8; background: #fdfefd;
+    box-shadow: 0 14px 25px #204c3921, inset 0 0 0 1px #dbe6df; touch-action: none; user-select: none;
+    container-type: inline-size;
+  }
+  .ticks, .numbers, .hands { position: absolute; inset: 0; }
+  .ticks, .numbers { pointer-events: none; }
+  .tick { position: absolute; left: calc(50% - .7px); top: 4%; height: 2.9%; width: 1.4px; background: #bccdc3; transform: rotate(var(--angle)); transform-origin: center 46cqw; border-radius: 2px; }
+  .tick.major { width: 2.3px; left: calc(50% - 1.15px); height: 4.2%; background: #617c71; }
+  .dial-number { position: absolute; translate: -50% -50%; color: #274439; font: 600 clamp(.95rem, 5.9cqw, 1.4rem)/1 var(--mono); }
+  .dial-number.cardinal { font-weight: 800; color: #162f25; }
+  .hand { position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: rotate(var(--rotation, 0deg)); }
+  .hand i { pointer-events: none; display: block; position: absolute; bottom: -1.8cqw; width: var(--width); left: calc(var(--width) / -2); height: calc(var(--length) + 1.8cqw); background: var(--color); border-radius: 20px; }
+  .hand .handle { position: absolute; border: 0; border-radius: 9px 9px 0 0; padding: 0; background: transparent; width: max(30px, 10cqw); left: calc(max(30px, 10cqw) / -2); height: calc(var(--length) - var(--hit-start)); bottom: var(--hit-start); cursor: grab; touch-action: none; }
+  .hand .handle:active { cursor: grabbing; }
+  .hand.hour { --color: var(--hour); --width: max(5px, 2.9cqw); --length: 24cqw; --hit-start: 3cqw; z-index: 1; }
+  .hand.minute { --color: var(--minute); --width: max(4px, 2.1cqw); --length: 34.5cqw; --hit-start: 9cqw; z-index: 2; }
+  .hand.second { --color: var(--second); --width: max(2px, .83cqw); --length: 41cqw; --hit-start: 15cqw; z-index: 3; }
+  .hand.second i { height: calc(var(--length) + 7cqw); bottom: -7cqw; }
+  .hub { position: absolute; z-index: 4; width: max(10px, 5.1cqw); aspect-ratio: 1; left: 50%; top: 50%; translate: -50% -50%; background: var(--second); border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #b14b36; pointer-events: none; }
+  .clock-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px 2px 1px; }
+  .control-group { display: flex; align-items: center; gap: 8px; }
+  .button { min-height: 41px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; background: #fff; font-size: .9rem; font-weight: 650; white-space: nowrap; }
+  .button:hover { background: #eef6f0; border-color: #bed8ca; }
+  .button.primary { background: #245a49; border-color: #245a49; color: #fff; min-width: 83px; }
+  .button.primary:hover { background: #194435; }
+  .play-icon { width: 10px; height: 12px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  [data-playing="true"] .play-icon { clip-path: polygon(0 0, 32% 0, 32% 100%, 68% 100%, 68% 0, 100% 0, 100% 100%, 0 100%); }
+  .select { position: relative; display: inline-flex; align-items: center; }
+  .select select { appearance: none; border: 1px solid var(--line); border-radius: 8px; min-height: 41px; padding: 6px 33px 6px 12px; background: #fff; font-size: .9rem; font-weight: 650; cursor: pointer; }
+  .select::after { content: ""; position: absolute; right: 13px; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: 45deg; margin-top: -4px; pointer-events: none; }
+  .right { padding: 21px; display: flex; flex-direction: column; gap: 17px; }
+  .readout { background: #193e33; color: #edfaf1; border-radius: 11px; padding: 13px 14px 12px; }
+  .readout-label { display: block; font-weight: 650; font-size: .875rem; color: #c5e1d3; text-align: center; }
+  .digital { display: flex; align-items: baseline; justify-content: center; gap: clamp(5px, 1.1vw, 13px); margin-top: 6px; }
+  .digital > span { text-align: center; }
+  .digital strong { display: block; font: 700 clamp(2rem, 4.25vw, 3.15rem)/1.03 var(--mono); letter-spacing: .025em; }
+  .digital small { display: block; font-size: .875rem; color: #c5e1d3; margin-top: 3px; }
+  .digital b { color: #95bfab; font: 700 clamp(1.45rem, 2.9vw, 2.2rem)/1 var(--mono); }
+  .pointer-list { display: grid; gap: 7px; }
+  .pointer { display: grid; grid-template-columns: 36px 1fr; gap: 10px; align-items: center; padding: 7px 9px; border: 1px solid #e4ece6; border-radius: 9px; }
+  .pointer .symbol { width: 36px; height: 36px; border-radius: 8px; color: var(--accent); background: var(--tint); display: grid; place-items: center; }
+  .symbol i { width: var(--needle); height: var(--weight); border-radius: 4px; background: currentColor; rotate: -45deg; }
+  .pointer.hour, .advance-button[data-step="hour"] { --accent: var(--hour); --tint: #edf0f8; --needle: 14px; --weight: 4px; }
+  .pointer.minute, .advance-button[data-step="minute"] { --accent: var(--minute); --tint: #e8f5ee; --needle: 20px; --weight: 3px; }
+  .pointer.second, .advance-button[data-step="second"] { --accent: var(--second); --tint: #faeee9; --needle: 22px; --weight: 2px; }
+  .pointer strong { font-size: .95rem; }
+  .pointer p { color: var(--muted); font-size: .875rem; line-height: 1.4; }
+  .advance-controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+  .advance-button { min-height: 44px; background: var(--tint); color: var(--accent); }
+  .advance-button:hover, .advance-button[data-active="true"] { background: var(--tint); border-color: var(--accent); }
+  .movement { border-top: 1px solid #e5eee7; padding-top: 13px; margin-top: auto; }
+  .movement h3 { font-size: .98rem; }
+  .movement-status { color: var(--muted); font-size: .875rem; line-height: 1.55; margin-top: 6px; min-height: 3.1em; }
+  .rotation-counter { position: absolute; z-index: 5; right: 13px; top: 13px; display: flex; gap: 8px; align-items: center; border: 1px solid #f0dcd5; border-radius: 30px; padding: 5px 10px; font-size: .875rem; color: #a43b27; background: #fff; font-weight: 650; }
+  .rotation-counter[hidden] { display: none; }
+  .rotation-counter progress { width: clamp(36px, 6vw, 75px); height: 8px; accent-color: var(--second); }
+  #turns { font-family: var(--mono); }
+  .convert { margin-top: 23px; padding: 22px; }
+  .convert h2 { margin-bottom: 12px; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .fact { background: #f0f6f1; border-radius: 9px; padding: 11px 13px; text-align: center; font-weight: 650; }
+  .fact b { color: #16583f; font-family: var(--mono); font-size: 1.25em; }
+  .calculator { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 12px; margin-top: 15px; }
+  .calculator label { color: var(--muted); font-size: .9rem; }
+  .calculator input { border: 1px solid var(--line); border-radius: 8px; min-height: 41px; width: 102px; padding: 6px 9px; }
+  .calculator output { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+  @media (max-width: 920px) {
+    .wrap { width: calc(100% - 40px); }
+    .experiment { grid-template-columns: 1.1fr 1fr; gap: 13px; }
+    .right, .clock-card { padding: 14px; }
+    .stage { min-height: 318px; padding-inline: 12px; }
+  }
+  @media (max-width: 710px) {
+    main { padding-top: 30px; }
+    .experiment { grid-template-columns: 1fr; }
+    .stage { min-height: auto; }
+    .dial-shell { width: min(100%, 360px); }
+    .digital strong { font-size: 2.75rem; }
+    .right { gap: 14px; }
+  }
+  @media (max-width: 440px) {
+    .wrap { width: calc(100% - 28px); }
+    .top .wrap { min-height: 61px; gap: 5px; }
+    .brand { font-size: .95rem; gap: 6px; letter-spacing: 0; }
+    .brand-icon { width: 28px; height: 28px; border-radius: 7px; }
+    nav { gap: 1px; }
+    nav a { padding: 7px 6px; }
+    .clock-card, .convert { padding: 12px; }
+    .stage { padding: 47px 11px 17px; }
+    .clock-controls { gap: 8px; }
+    .clock-controls .button { padding-inline: 8px; }
+    .clock-controls .primary { min-width: 65px; }
+    .pointer { grid-template-columns: 30px 1fr; gap: 7px; }
+    .pointer .symbol { width: 30px; height: 30px; }
+    .advance-button { padding-inline: 4px; }
+    .rotation-counter progress { display: none; }
+    .facts { grid-template-columns: 1fr; gap: 5px; }
+    .fact { text-align: left; padding: 8px 12px; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#experiment"><span class="brand-icon" aria-hidden="true"><i></i></span>时分秒实验室</a>
+    <nav aria-label="主导航"><a class="current" href="#experiment">时钟实验</a><a href="#conversion">单位换算</a></nav>
+  </div>
+</header>
+<main class="wrap">
+  <section id="experiment" aria-labelledby="title">
+    <div class="intro"><h1 id="title">认识钟表</h1><p>拖动指针，或点按钮让时间往前走，看看三根指针怎样联动。</p></div>
+    <div class="experiment">
+      <div class="card clock-card">
+        <div class="stage">
+          <span id="mode" class="mode">手动调节</span>
+          <div class="rotation-counter" id="rotation-counter" hidden>
+            <span>秒针 <strong id="turns">0 / 1</strong> 圈</span>
+            <progress id="rotation-progress" value="0" max="1" aria-label="秒针转圈进度"></progress>
+          </div>
+          <div class="dial-shell">
+            <div class="dial" id="dial" role="group" aria-label="可拖动的十二小时钟面">
+              <div class="ticks" id="ticks" aria-hidden="true"></div>
+              <div class="numbers" id="numbers" aria-hidden="true"></div>
+              <div class="hands">
+                <div id="hour-hand" class="hand hour"><i></i><button type="button" class="handle" data-hand="hour" aria-label="调节时针，可拖动或按方向键"></button></div>
+                <div id="minute-hand" class="hand minute"><i></i><button type="button" class="handle" data-hand="minute" aria-label="调节分针，可拖动或按方向键"></button></div>
+                <div id="second-hand" class="hand second"><i></i><button type="button" class="handle" data-hand="second" aria-label="调节秒针，可拖动或按方向键"></button></div>
+                <span class="hub" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="advance-controls" role="group" aria-label="让时间向前走">
+          <button type="button" class="button advance-button" data-step="second">加一秒</button>
+          <button type="button" class="button advance-button" data-step="minute">加一分钟</button>
+          <button type="button" class="button advance-button" data-step="hour">加一小时</button>
+        </div>
+        <div class="clock-controls">
+          <div class="control-group">
+            <button id="play" class="button primary" type="button"><span class="play-icon" aria-hidden="true"></span><span id="play-text">播放</span></button>
+            <button id="reset" class="button" type="button"><span aria-hidden="true">↺</span> 重置</button>
+          </div>
+          <label class="select"><select id="speed" aria-label="播放速度"><option value="1">1 倍速</option><option value="10">10 倍速</option><option value="60">60 倍速</option><option value="3600">3600 倍速</option></select></label>
+        </div>
+      </div>
+      <div class="card right">
+        <h2>指针与读数</h2>
+        <div class="readout">
+          <span class="readout-label">钟面时间 · 12 小时制</span>
+          <div class="digital" role="group" aria-label="钟面时间">
+            <span><strong id="hour-value">10</strong><small>时</small></span><b aria-hidden="true">:</b>
+            <span><strong id="minute-value">08</strong><small>分</small></span><b aria-hidden="true">:</b>
+            <span><strong id="second-value">36</strong><small>秒</small></span>
+          </div>
+        </div>
+        <div class="pointer-list">
+          <div class="pointer second">
+            <span class="symbol" aria-hidden="true"><i></i></span><div><strong>秒针</strong><p>最细，60 秒转一圈</p></div>
+          </div>
+          <div class="pointer minute">
+            <span class="symbol" aria-hidden="true"><i></i></span><div><strong>分针</strong><p>较长，60 分钟转一圈</p></div>
+          </div>
+          <div class="pointer hour">
+            <span class="symbol" aria-hidden="true"><i></i></span><div><strong>时针</strong><p>最短，12 小时转一圈</p></div>
+          </div>
+        </div>
+        <div class="movement">
+          <h3>指针走了多少？</h3>
+          <p class="movement-status" id="movement-status" role="status">点一个按钮，看看秒针、分针和时针各走了多少。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="conversion" class="card convert" aria-labelledby="convert-title">
+    <h2 id="convert-title">时、分、秒怎么换算？</h2>
+    <div class="facts">
+      <div class="fact"><b>1</b> 分钟 = <b>60</b> 秒</div>
+      <div class="fact"><b>1</b> 小时 = <b>60</b> 分钟</div>
+      <div class="fact"><b>1</b> 小时 = <b>3600</b> 秒</div>
+    </div>
+    <div class="calculator">
+      <label for="amount">换算一下</label>
+      <input id="amount" type="number" min="0" max="1000000000" step="any" value="2" inputmode="decimal" aria-label="时间数量">
+      <label class="select"><select id="unit" aria-label="时间单位"><option value="hour">小时</option><option value="minute">分钟</option><option value="second">秒</option></select></label>
+      <output id="converted" for="amount unit">= 120 分钟 = 7200 秒</output>
+    </div>
+  </section>
+</main>
+<script>
+  const get = (id) => document.getElementById(id);
+  const initialTime = 10 * 3600 + 8 * 60 + 36;
+  const cycle = 12 * 3600;
+  const units = { hour: 3600, minute: 60, second: 1 };
+  const periods = { hour: cycle, minute: 3600, second: 60 };
+  const unitNames = { hour: '小时', minute: '分钟', second: '秒' };
+  const hands = Object.keys(units);
+  const dial = get('dial');
+  const speed = get('speed');
+  const play = get('play');
+  const mode = get('mode');
+  const movementStatus = get('movement-status');
+  const rotationCounter = get('rotation-counter');
+  const rotationProgress = get('rotation-progress');
+  const turns = get('turns');
+  const advanceButtons = [...document.querySelectorAll('[data-step]')];
+  const movements = {
+    second: { duration: 0.85, message: '秒针向前走 1 小格，分针和时针也向前移动一点。' },
+    minute: { duration: 2.3, message: '秒针转 1 圈，分针向前走 1 小格。' },
+    hour: { duration: 7, message: '秒针转 60 圈，分针转 1 圈，时针向前走 1 个数字。' }
+  };
+  let time = initialTime;
+  let frame = 0;
+  let lastFrame = 0;
+  let advance = null;
+  const queuedSteps = [];
+  let drag = null;
+
+  const wrap = (value, period) => ((value % period) + period) % period;
+  const pad = (value) => String(value).padStart(2, '0');
+
+  for (let index = 0; index < 60; index += 1) {
+    const tick = document.createElement('span');
+    tick.className = index % 5 ? 'tick' : 'tick major';
+    tick.style.setProperty('--angle', index * 6 + 'deg');
+    get('ticks').append(tick);
+  }
+  for (let number = 1; number <= 12; number += 1) {
+    const label = document.createElement('span');
+    const angle = number * Math.PI / 6;
+    label.className = number % 3 ? 'dial-number' : 'dial-number cardinal';
+    label.style.left = (50 + 37 * Math.sin(angle)) + '%';
+    label.style.top = (50 - 37 * Math.cos(angle)) + '%';
+    label.textContent = number;
+    get('numbers').append(label);
+  }
+
+  function renderTime() {
+    const seconds = Math.floor(wrap(time, cycle) + 0.000001) % cycle;
+    const values = {
+      hour: Math.floor(seconds / 3600) || 12,
+      minute: Math.floor(seconds / 60) % 60,
+      second: seconds % 60
+    };
+    for (const hand of hands) {
+      get(hand + '-hand').style.setProperty('--rotation', time / periods[hand] * 360 + 'deg');
+      const value = get(hand + '-value');
+      const formatted = pad(values[hand]);
+      if (value.textContent !== formatted) value.textContent = formatted;
+    }
+  }
+
+  function renderMode() {
+    const advancing = advance && !advance.done;
+    play.dataset.playing = String(Boolean(frame));
+    get('play-text').textContent = frame ? '暂停' : advancing ? '继续' : '播放';
+    mode.dataset.moving = String(Boolean(frame));
+    mode.textContent = advance?.done ? '动画完成' : advancing ? frame ? '动画进行中' : '动画暂停' : frame ? '自动播放' : '手动调节';
+    for (const button of advanceButtons) {
+      button.dataset.active = String(Boolean(advancing && button.dataset.step === advance.hand));
+    }
+    let message = advance ? movements[advance.hand].message : '点一个按钮，看看秒针、分针和时针各走了多少。';
+    if (queuedSteps.length) message += ' 已排队 ' + queuedSteps.length + ' 次。';
+    if (movementStatus.textContent !== message) movementStatus.textContent = message;
+    rotationCounter.hidden = !advance || advance.hand === 'second';
+  }
+
+  function renderTurns(moved) {
+    if (advance.hand === 'second') return;
+    const complete = moved / periods.second;
+    const label = Math.floor(complete) + ' / ' + rotationProgress.max;
+    rotationProgress.value = complete;
+    if (turns.textContent !== label) turns.textContent = label;
+  }
+
+  function prepareAdvance(hand) {
+    advance = { hand, from: time, elapsed: 0, done: false };
+    if (hand !== 'second') {
+      rotationProgress.max = units[hand] / periods.second;
+      renderTurns(0);
+    }
+  }
+
+  function pause() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    lastFrame = 0;
+    renderMode();
+  }
+
+  function animate(now) {
+    const delta = lastFrame ? (now - lastFrame) / 1000 : 0;
+    lastFrame = now;
+    if (advance) {
+      // Keep consecutive frames less than half a second-hand turn apart.
+      advance.elapsed += Math.min(delta, 1 / 30);
+      const progress = Math.min(advance.elapsed / movements[advance.hand].duration, 1);
+      const eased = progress * progress * (3 - 2 * progress);
+      const moved = units[advance.hand] * eased;
+      time = advance.from + moved;
+      renderTime();
+      renderTurns(moved);
+      if (progress === 1) {
+        if (!queuedSteps.length) {
+          advance.done = true;
+          pause();
+          return;
+        }
+        time = wrap(time, cycle);
+        prepareAdvance(queuedSteps.shift());
+        renderMode();
+      }
+    } else {
+      time = wrap(time + delta * Number(speed.value), cycle);
+      renderTime();
+    }
+    frame = requestAnimationFrame(animate);
+  }
+
+  function start() {
+    if (drag) return;
+    frame = requestAnimationFrame(animate);
+    renderMode();
+  }
+
+  function manual() {
+    advance = null;
+    queuedSteps.length = 0;
+    pause();
+  }
+
+  play.addEventListener('click', () => {
+    if (frame) {
+      pause();
+      return;
+    }
+    if (advance?.done) advance = null;
+    start();
+  });
+
+  get('reset').addEventListener('click', () => {
+    drag = null;
+    manual();
+    time = initialTime;
+    renderTime();
+  });
+
+  for (const button of advanceButtons) {
+    button.addEventListener('click', () => {
+      if (drag) return;
+      if (advance && !advance.done) {
+        queuedSteps.push(button.dataset.step);
+        renderMode();
+        return;
+      }
+      pause();
+      time = wrap(time, cycle);
+      prepareAdvance(button.dataset.step);
+      start();
+    });
+  }
+
+  function changeTime(hand, direction) {
+    if (drag) return;
+    manual();
+    time = wrap(time + units[hand] * direction, cycle);
+    renderTime();
+  }
+
+  function angleFromPointer(event, bounds) {
+    const x = event.clientX - bounds.left - bounds.width / 2;
+    const y = event.clientY - bounds.top - bounds.height / 2;
+    return Math.hypot(x, y) < bounds.width * 0.035 ? null : Math.atan2(x, -y) * 180 / Math.PI;
+  }
+
+  for (const handle of document.querySelectorAll('[data-hand]')) {
+    const hand = handle.dataset.hand;
+    handle.addEventListener('keydown', (event) => {
+      const direction = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key];
+      if (!direction) return;
+      event.preventDefault();
+      changeTime(hand, direction);
+    });
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || drag) return;
+      const bounds = dial.getBoundingClientRect();
+      const angle = angleFromPointer(event, bounds);
+      if (angle === null) return;
+      manual();
+      drag = { pointer: event.pointerId, angle, bounds, time, distance: 0 };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (event.pointerId !== drag?.pointer) return;
+      const angle = angleFromPointer(event, drag.bounds);
+      if (angle === null) return;
+      drag.distance += wrap(angle - drag.angle + 180, 360) - 180;
+      drag.angle = angle;
+      const elapsed = drag.distance * periods[hand] / 360;
+      time = wrap(drag.time + Math.round(elapsed), cycle);
+      renderTime();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      handle.addEventListener(type, (event) => {
+        if (event.pointerId === drag?.pointer) drag = null;
+      });
+    }
+  }
+
+  const amount = get('amount');
+  const unit = get('unit');
+  const converted = get('converted');
+  const format = (value) => String(Number(value.toPrecision(12)));
+
+  function convert() {
+    if (amount.value === '' || !amount.validity.valid) {
+      converted.textContent = '请输入 0 到 10 亿之间的数字。';
+      return;
+    }
+    const source = unit.value;
+    const seconds = amount.valueAsNumber * units[source];
+    converted.textContent = hands.filter((hand) => hand !== source).map((hand) => {
+      const value = seconds / units[hand];
+      const display = format(value);
+      const relation = Number(display) === value ? '=' : '≈';
+      return relation + ' ' + display + ' ' + unitNames[hand];
+    }).join(' ');
+  }
+  amount.addEventListener('input', convert);
+  unit.addEventListener('change', convert);
+
+  for (const link of document.querySelectorAll('nav a')) {
+    link.addEventListener('click', () => {
+      document.querySelector('nav .current').classList.remove('current');
+      link.classList.add('current');
+    });
+  }
+
+  renderTime();
+  renderMode();
+  convert();
+</script>
+</body>
+</html>
